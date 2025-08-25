@@ -5,6 +5,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.camel.ProducerTemplate;
 import org.example.vk.controller.exception.VkApiException;
+import org.example.vk.service.http_client.response.VkBaseResponse;
 import org.example.vk.service.http_client.response.VkMemberResponse;
 import org.example.vk.service.http_client.response.VkUserResponse;
 import org.springframework.stereotype.Component;
@@ -18,6 +19,10 @@ import java.util.stream.Collectors;
 @Slf4j
 @RequiredArgsConstructor
 public class VkHttpClientImpl implements VkHttpClient {
+
+    private static final String BEARER_PREFIX = "Bearer ";
+    private static final String CAMEL_HTTP_QUERY_HEADER = "CamelHttpQuery";
+    private static final String AUTHORIZATION_HEADER = "Authorization";
 
     private final ProducerTemplate template;
     private final ObjectMapper objectMapper;
@@ -44,8 +49,8 @@ public class VkHttpClientImpl implements VkHttpClient {
         return callVk("direct:vkGroupsIsMember", query, token, VkMemberResponse.class);
     }
 
-    private <T> T callVk(String endpoint, String query, String token, Class<T> clazz) {
-        Map<String, Object> headers = Map.of("CamelHttpQuery", query, "Authorization", "Bearer " + token);
+    private <T extends VkBaseResponse> T callVk(String endpoint, String query, String token, Class<T> clazz) {
+        Map<String, Object> headers = Map.of(CAMEL_HTTP_QUERY_HEADER, query, AUTHORIZATION_HEADER, BEARER_PREFIX + token);
         String body = template.requestBodyAndHeaders(endpoint, null, headers, String.class);
         log.info("VK response parsed successfully");
         return parse(body, clazz);
@@ -58,17 +63,13 @@ public class VkHttpClientImpl implements VkHttpClient {
                 .collect(Collectors.joining("&"));
     }
 
-    private <T> T parse(String body, Class<T> clazz) {
+    private <T extends VkBaseResponse> T parse(String body, Class<T> clazz) {
         try {
-            // Проверяем, есть ли ошибка VK
-            if (body.contains("\"error\"")) {
-                Map<String, Object> errorMap = objectMapper.readValue(body, Map.class);
-                Map<String, Object> error = (Map<String, Object>) errorMap.get("error");
-                Integer errorCode = (Integer) error.get("error_code");
-                String errorMsg = (String) error.get("error_msg");
-                throw new VkApiException(errorCode, errorMsg);
+            T response = objectMapper.readValue(body, clazz);
+            if (response.hasError()) {
+                throw new VkApiException(response.getError().getErrorCode(), response.getError().getErrorMsg());
             }
-            return objectMapper.readValue(body, clazz);
+            return response;
         } catch (VkApiException e) {
             throw e;
         } catch (Exception e) {

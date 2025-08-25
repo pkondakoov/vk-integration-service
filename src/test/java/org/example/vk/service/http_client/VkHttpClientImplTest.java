@@ -3,6 +3,7 @@ package org.example.vk.service.http_client;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.apache.camel.ProducerTemplate;
 import org.example.vk.controller.exception.VkApiException;
+import org.example.vk.service.http_client.response.VkBaseResponse;
 import org.example.vk.service.http_client.response.VkUserResponse;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -63,13 +64,14 @@ class VkHttpClientImplTest {
         when(properties.getApiVersion()).thenReturn("5.131");
         when(template.requestBodyAndHeaders(anyString(), isNull(), anyMap(), eq(String.class)))
                 .thenReturn(responseJson);
-        when(objectMapper.readValue(responseJson, Map.class))
-                .thenReturn(Map.of(
-                        "error", Map.of(
-                                "error_code", 5,
-                                "error_msg", "User authorization failed"
-                        )
-                ));
+
+        VkUserResponse errorResponse = new VkUserResponse();
+        VkBaseResponse.Error error = new VkBaseResponse.Error();
+        error.setErrorCode(5);
+        error.setErrorMsg("User authorization failed");
+        errorResponse.setError(error);
+
+        when(objectMapper.readValue(responseJson, VkUserResponse.class)).thenReturn(errorResponse);
 
         VkApiException ex = assertThrows(VkApiException.class, () ->
                 vkHttpClient.getUser(token, userId)
